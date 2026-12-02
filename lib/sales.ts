@@ -1,5 +1,5 @@
 import { db } from "./firebase"
-import { collection, addDoc, updateDoc, deleteDoc, doc, serverTimestamp, getDoc, getDocs, query, orderBy, where, runTransaction, limit, increment } from "firebase/firestore"
+import { collection, addDoc, updateDoc, deleteDoc, doc, serverTimestamp, getDoc, getDocs, query, orderBy, where, runTransaction, limit, increment, Timestamp } from "firebase/firestore"
 import { logActivity } from "./activity-logs"
 import { adjustStaffStock, getStaffStockQuantity, staffStockId } from "./staff-stock"
 
@@ -120,6 +120,7 @@ export async function createSale(
   saleData: Omit<Sale, "id" | "createdAt" | "transactionDate" | "saleNumber">,
   userId: string,
   userName: string,
+  transactionDate?: Date, // Leave out to use the current time; set to record a sale on an earlier date
 ): Promise<string | null> {
   try {
     if (!db) {
@@ -189,7 +190,7 @@ export async function createSale(
       userId,
       userName,
       createdAt: serverTimestamp(),
-      transactionDate: serverTimestamp(),
+      transactionDate: transactionDate ? Timestamp.fromDate(transactionDate) : serverTimestamp(),
     }
 
     // Add optional fields if provided
@@ -288,10 +289,11 @@ async function returnStock(sale: Sale, itemId: string, itemName: string, change:
 }
 
 // Update an existing sale. Stock is adjusted by the difference between the old and new lines.
-// Sale number and date are kept.
+// Sale number is kept; the date changes only when transactionDate is given.
 export async function updateSale(
   originalSale: Sale,
   saleData: Pick<Sale, "items" | "totalAmount" | "paymentMethod" | "customerId" | "purchaserName" | "description">,
+  transactionDate?: Date,
 ): Promise<void> {
   if (!db) {
     throw new Error("Database is not available. Please check your Firebase configuration and restart the dev server.")
@@ -323,6 +325,7 @@ export async function updateSale(
     customerId: saleData.customerId || "",
     purchaserName: saleData.purchaserName || "",
     description: saleData.description || "",
+    ...(transactionDate ? { transactionDate: Timestamp.fromDate(transactionDate) } : {}),
     updatedAt: serverTimestamp(),
   })
 

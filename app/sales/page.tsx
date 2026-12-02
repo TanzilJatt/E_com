@@ -43,6 +43,15 @@ const getBoxInfo = (sale: Sale, item: SaleItem) => {
   return null // old retail sale: quantity is in pieces
 }
 
+// Date as YYYY-MM-DD in local time, the format of a date input
+const toDateInputValue = (date: Date) => {
+  const pad = (n: number) => n.toString().padStart(2, "0")
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
+
+const toSaleDate = (sale: Sale): Date =>
+  sale.transactionDate?.toDate ? sale.transactionDate.toDate() : new Date(sale.transactionDate)
+
 function SalesContent() {
   // View state
   const [activeView, setActiveView] = useState<"record" | "list">("list")
@@ -80,6 +89,8 @@ function SalesContent() {
   // Set while loading a sale for editing so its saved cash/credit split isn't overwritten
   const keepPaymentRef = useRef(false)
   const [description, setDescription] = useState("")
+  // Date the sale is recorded on; defaults to today, can be set to an earlier date
+  const [saleDate, setSaleDate] = useState(() => toDateInputValue(new Date()))
   const [error, setError] = useState("")
   const [success, setSuccess] = useState("")
   const [isLoading, setIsLoading] = useState(false)
@@ -377,6 +388,24 @@ function SalesContent() {
       return
     }
 
+    const today = toDateInputValue(new Date())
+    if (!saleDate) {
+      setError("Please select the sale date")
+      return
+    }
+    if (saleDate > today) {
+      setError("Sale date cannot be in the future")
+      return
+    }
+    // Keep the time of day (now for a new sale, the original time when editing) on the chosen date
+    let transactionDate: Date | undefined
+    const originalDate = editingSale ? toSaleDate(editingSale) : null
+    if (originalDate ? toDateInputValue(originalDate) !== saleDate : saleDate !== today) {
+      const [year, month, day] = saleDate.split("-").map(Number)
+      transactionDate = new Date(originalDate || new Date())
+      transactionDate.setFullYear(year, month - 1, day)
+    }
+
     setIsLoading(true)
 
     try {
@@ -396,13 +425,14 @@ function SalesContent() {
       }
       let saleId: string | null
       if (editingSale) {
-        await updateSale(editingSale, saleData)
+        await updateSale(editingSale, saleData, transactionDate)
         saleId = editingSale.id
       } else {
         saleId = await createSale(
           { ...saleData, userId: "", userName: "", staffId: isStaff ? currentUserId || undefined : undefined },
           ownerId || "system",
           profile?.name || auth?.currentUser?.displayName || "System",
+          transactionDate,
         )
       }
 
@@ -428,7 +458,7 @@ function SalesContent() {
                 customerName: selectedCustomer.name,
                 amount: finalOldPayment,
                 note: "Old payment received with sale",
-                date: new Date(),
+                date: transactionDate || new Date(),
               },
               currentUserId,
               profile?.name || auth?.currentUser?.displayName || "System",
@@ -456,6 +486,7 @@ function SalesContent() {
         setSelectedCustomerId("")
         setCustomerName("")
         setDescription("")
+        setSaleDate(toDateInputValue(new Date()))
         setReceiveOldPayment(false)
         setOldPaymentAmount("")
         fetchItems(null)
@@ -534,6 +565,7 @@ function SalesContent() {
     setSelectedCustomerId("")
     setCustomerName("")
     setDescription("")
+    setSaleDate(toDateInputValue(new Date()))
     setReceiveOldPayment(false)
     setOldPaymentAmount("")
     setError("")
@@ -562,6 +594,7 @@ function SalesContent() {
     setCart(sale.items.map((item) => ({ ...item })))
     setSelectedCustomerId(sale.customerId || "")
     setDescription(sale.description || "")
+    setSaleDate(toDateInputValue(toSaleDate(sale)))
     const savedCash = !!sale.paymentMethod?.cash
     const savedCredit = !!sale.paymentMethod?.credit
     setPaymentMode(savedCash && savedCredit ? "both" : savedCredit ? "credit" : "cash")
@@ -793,7 +826,7 @@ function SalesContent() {
         {/* Customer Information */}
         <Card className="p-4 sm:p-6 mb-4 sm:mb-8">
           <h2 className="text-base sm:text-lg font-semibold mb-3 sm:mb-4">Customer Information</h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <div className="flex items-center justify-between mb-2">
                 <label className="block text-sm font-medium">Customer <span className="text-red-500">*</span></label>
@@ -844,6 +877,18 @@ function SalesContent() {
               {/* <p className="text-xs text-muted-foreground mt-1">
                 {description.length}/100 characters
               </p> */}
+            </div>
+            <div>
+              <label className="block text-sm font-medium mb-2">Sale Date <span className="text-red-500">*</span></label>
+              <Input
+                type="date"
+                value={saleDate}
+                max={toDateInputValue(new Date())}
+                onChange={(e) => setSaleDate(e.target.value)}
+              />
+              {saleDate && saleDate !== toDateInputValue(new Date()) && (
+                <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">Recording this sale on an earlier date</p>
+              )}
             </div>
           </div>
         </Card>
