@@ -36,6 +36,8 @@ interface DateFilterProps {
   children?: ReactNode
   // Inline, label-less variant for tight toolbars
   compact?: boolean
+  // Preset selected initially and on clear (default "today")
+  defaultPreset?: Exclude<DatePreset, "custom">
 }
 
 // Initial range for pages using DateFilter, matching its default "today" preset
@@ -45,8 +47,17 @@ export function getTodayRange(): { start: Date; end: Date } {
   return { start, end: new Date(start.getTime() + 24 * 60 * 60 * 1000 - 1) }
 }
 
-export function DateFilter({ onFilter, showPresets = true, children, compact = false }: DateFilterProps) {
-  const [preset, setPreset] = useState<DatePreset>("today")
+// Initial range for pages that pass defaultPreset="this_month"
+export function getThisMonthRange(): { start: Date; end: Date } {
+  const now = new Date()
+  const start = new Date(now.getFullYear(), now.getMonth(), 1)
+  const end = new Date(now.getFullYear(), now.getMonth() + 1, 0)
+  end.setHours(23, 59, 59, 999)
+  return { start, end }
+}
+
+export function DateFilter({ onFilter, showPresets = true, children, compact = false, defaultPreset = "today" }: DateFilterProps) {
+  const [preset, setPreset] = useState<DatePreset>(defaultPreset)
   const [customStart, setCustomStart] = useState("")
   const [customEnd, setCustomEnd] = useState("")
 
@@ -144,9 +155,9 @@ export function DateFilter({ onFilter, showPresets = true, children, compact = f
   const handleClearFilter = () => {
     setCustomStart("")
     setCustomEnd("")
-    setPreset("today")
-    const { start, end } = getTodayRange()
-    onFilter(start, end, "today")
+    setPreset(defaultPreset)
+    const [start, end] = getDateRange(defaultPreset)
+    onFilter(start, end, defaultPreset)
   }
 
   const formatDate = (date: Date) => {

@@ -8,7 +8,7 @@ import { Navbar } from "@/components/navbar"
 import { FilterSelect } from "@/components/filter-select"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { DateFilter, getTodayRange, type DatePreset } from "@/components/date-filter"
+import { DateFilter, getThisMonthRange, type DatePreset } from "@/components/date-filter"
 import { ReceivePaymentDialog } from "@/components/receive-payment-dialog"
 import { getCustomers, type Customer } from "@/lib/customers"
 import { getSales, type Sale } from "@/lib/sales"
@@ -37,7 +37,7 @@ function LedgerContent() {
   const [staffPayments, setStaffPayments] = useState<StaffPayment[]>([])
   const [loading, setLoading] = useState(true)
   const [customerFilter, setCustomerFilter] = useState(searchParams.get("customer") || "all")
-  const [dateFilter, setDateFilter] = useState<{ start: Date | null; end: Date | null }>(getTodayRange)
+  const [dateFilter, setDateFilter] = useState<{ start: Date | null; end: Date | null }>(getThisMonthRange)
   const [isPaymentOpen, setIsPaymentOpen] = useState(false)
 
   useEffect(() => {
@@ -339,7 +339,7 @@ function LedgerContent() {
           </div>
 
           <div className="mb-6">
-            <DateFilter compact onFilter={handleDateFilter}>
+            <DateFilter compact defaultPreset="this_month" onFilter={handleDateFilter}>
               <FilterSelect
                 value={customerFilter}
                 onValueChange={setCustomerFilter}
