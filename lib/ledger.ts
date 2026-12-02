@@ -10,6 +10,7 @@ export interface LedgerEntry {
   customerName: string // staff name for cash from staff
   reference: string // "Sale #0012", "Payment" or "Cash from staff"
   details: string
+  boxes: number // boxes bought in a sale (0 for payments)
   total: number // sale total (0 for payments)
   cash: number // cash paid at time of sale
   credit: number // amount added to the customer's balance
@@ -19,6 +20,18 @@ export interface LedgerEntry {
 }
 
 const toDate = (value: any): Date => (value?.toDate ? value.toDate() : new Date(value))
+
+// Older box sales stored quantity in pieces, with 12 pieces per box
+const LEGACY_BOX_SIZE = 12
+
+// Boxes in a sale; older retail sales (sold in pieces) count as 0
+export function getSaleBoxes(sale: Sale): number {
+  return sale.items.reduce((total, item) => {
+    if (item.unit === "box") return total + item.quantity
+    if (sale.type === "box") return total + item.quantity / LEGACY_BOX_SIZE
+    return total
+  }, 0)
+}
 
 // Build every customer's ledger in date order with a running balance per customer.
 // Only sales linked to a customer are included, plus cash from staff once the admin confirms it.
@@ -37,6 +50,7 @@ export function buildLedger(sales: Sale[], payments: CustomerPayment[], staffPay
       customerName: sale.purchaserName || "Unknown",
       reference: `Sale #${(sale.saleNumber || 0).toString().padStart(4, "0")}`,
       details: sale.items.map((item) => item.itemName).join(", "),
+      boxes: getSaleBoxes(sale),
       total: sale.totalAmount || cash + credit,
       cash,
       credit,
@@ -54,6 +68,7 @@ export function buildLedger(sales: Sale[], payments: CustomerPayment[], staffPay
       customerName: payment.customerName,
       reference: "Payment",
       details: payment.note || "Payment received",
+      boxes: 0,
       total: 0,
       cash: 0,
       credit: 0,
@@ -72,6 +87,7 @@ export function buildLedger(sales: Sale[], payments: CustomerPayment[], staffPay
       customerName: payment.staffName,
       reference: "Cash from staff",
       details: payment.note || "Cash handed over",
+      boxes: 0,
       total: 0,
       cash: 0,
       credit: 0,

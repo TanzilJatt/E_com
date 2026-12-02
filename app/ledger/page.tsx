@@ -26,6 +26,8 @@ import jsPDF from "jspdf"
 import autoTable from "jspdf-autotable"
 
 const rs = (value: number) => `RS ${value.toFixed(2)}`
+// Whole numbers as-is, older fractional box counts to 2 decimals
+const boxCount = (value: number) => (Number.isInteger(value) ? value.toString() : value.toFixed(2))
 const dayKey = (date: Date) => `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`
 
 function LedgerContent() {
@@ -107,14 +109,14 @@ function LedgerContent() {
     return groups.reverse()
   }, [filteredEntries])
 
-  const sum = (entries: LedgerEntry[], field: "cash" | "credit" | "paymentReceived" | "staffCash" | "total") =>
+  const sum = (entries: LedgerEntry[], field: "cash" | "credit" | "paymentReceived" | "staffCash" | "total" | "boxes") =>
     entries.reduce((total, entry) => total + entry[field], 0)
 
   // Opening balance = everything owed before the period starts; closing = opening + credit - payments in the period
   const customerSummary = useMemo(() => {
     const rows: Record<
       string,
-      { customerId: string; customerName: string; opening: number; cash: number; credit: number; received: number; closing: number }
+      { customerId: string; customerName: string; opening: number; boxes: number; cash: number; credit: number; received: number; closing: number }
     > = {}
     for (const entry of ledger) {
       if (entry.kind === "staffCash") continue
@@ -124,6 +126,7 @@ function LedgerContent() {
         customerId: entry.customerId,
         customerName: customers.find((c) => c.id === entry.customerId)?.name || entry.customerName,
         opening: 0,
+        boxes: 0,
         cash: 0,
         credit: 0,
         received: 0,
@@ -132,6 +135,7 @@ function LedgerContent() {
       if (dateFilter.start && entry.date < dateFilter.start) {
         row.opening += entry.credit - entry.paymentReceived
       } else {
+        row.boxes += entry.boxes
         row.cash += entry.cash
         row.credit += entry.credit
         row.received += entry.paymentReceived
@@ -144,12 +148,13 @@ function LedgerContent() {
     const totals = list.reduce(
       (t, row) => ({
         opening: t.opening + row.opening,
+        boxes: t.boxes + row.boxes,
         cash: t.cash + row.cash,
         credit: t.credit + row.credit,
         received: t.received + row.received,
         closing: t.closing + row.closing,
       }),
-      { opening: 0, cash: 0, credit: 0, received: 0, closing: 0 }
+      { opening: 0, boxes: 0, cash: 0, credit: 0, received: 0, closing: 0 }
     )
     return { rows: list, totals }
   }, [ledger, customers, customerFilter, dateFilter])
@@ -224,6 +229,7 @@ function LedgerContent() {
           entry.customerName,
           entry.reference,
           entry.details,
+          entry.kind === "sale" ? boxCount(entry.boxes) : "-",
           entry.kind === "sale" ? rs(entry.total) : "-",
           entry.cash ? rs(entry.cash) : "-",
           entry.credit ? rs(entry.credit) : "-",
@@ -239,6 +245,7 @@ function LedgerContent() {
         "",
         "",
         "",
+        boxCount(sum(day.entries, "boxes")),
         rs(sum(day.entries, "total")),
         rs(sum(day.entries, "cash")),
         rs(sum(day.entries, "credit")),
@@ -250,7 +257,7 @@ function LedgerContent() {
 
     autoTable(doc, {
       startY: 42,
-      head: [["Date", "Time", "Customer / Staff", "Entry", "Details", "Sale Total", "Cash", "Credit", "Received", "From Staff", "Balance"]],
+      head: [["Date", "Time", "Customer / Staff", "Entry", "Details", "Boxes", "Sale Total", "Cash", "Credit", "Received", "From Staff", "Balance"]],
       body,
       theme: "grid",
       styles: { fontSize: 8, cellPadding: 2 },
@@ -261,12 +268,13 @@ function LedgerContent() {
         2: { cellWidth: 34 },
         3: { cellWidth: 22 },
         4: { cellWidth: "auto" },
-        5: { cellWidth: 22, halign: "right" },
+        5: { cellWidth: 16, halign: "right" },
         6: { cellWidth: 22, halign: "right" },
         7: { cellWidth: 22, halign: "right" },
         8: { cellWidth: 22, halign: "right" },
         9: { cellWidth: 22, halign: "right" },
-        10: { cellWidth: 24, halign: "right" },
+        10: { cellWidth: 22, halign: "right" },
+        11: { cellWidth: 24, halign: "right" },
       },
       didParseCell: (data) => {
         if (data.section === "body" && dayTotalRows.has(data.row.index)) {
@@ -280,16 +288,17 @@ function LedgerContent() {
     const summaryRows = customerSummary.rows.map((row) => [
       row.customerName,
       rs(row.opening),
+      boxCount(row.boxes),
       rs(row.cash),
       rs(row.credit),
       rs(row.received),
       rs(row.closing),
     ])
     const { totals } = customerSummary
-    summaryRows.push(["Total", rs(totals.opening), rs(totals.cash), rs(totals.credit), rs(totals.received), rs(totals.closing)])
+    summaryRows.push(["Total", rs(totals.opening), boxCount(totals.boxes), rs(totals.cash), rs(totals.credit), rs(totals.received), rs(totals.closing)])
     autoTable(doc, {
       startY: ((doc as any).lastAutoTable.finalY || 42) + 10,
-      head: [["Customer", "Opening Balance", "Cash Sales", "Credit Sales", "Received", "Closing Balance"]],
+      head: [["Customer", "Opening Balance", "Boxes", "Cash Sales", "Credit Sales", "Received", "Closing Balance"]],
       body: summaryRows,
       theme: "grid",
       styles: { fontSize: 9, cellPadding: 2 },
@@ -300,6 +309,7 @@ function LedgerContent() {
         3: { halign: "right" },
         4: { halign: "right" },
         5: { halign: "right" },
+        6: { halign: "right" },
       },
       didParseCell: (data) => {
         if (data.section === "body" && data.row.index === summaryRows.length - 1) {
@@ -448,6 +458,9 @@ function LedgerContent() {
                     </h2>
                     <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
                       <span>
+                        Boxes: <span className="font-semibold">{boxCount(sum(day.entries, "boxes"))}</span>
+                      </span>
+                      <span>
                         Sales: <span className="font-semibold">{rs(sum(day.entries, "total"))}</span>
                       </span>
                       <span className="text-green-600">
@@ -468,13 +481,14 @@ function LedgerContent() {
                   </div>
 
                   <div className="overflow-x-auto">
-                    <table className="w-full min-w-[1000px]">
+                    <table className="w-full min-w-[1080px]">
                       <thead>
                         <tr className="border-b border-border text-sm">
                           <th className="text-left py-2 px-4 font-semibold">Time</th>
                           <th className="text-left py-2 px-4 font-semibold">Customer / Staff</th>
                           <th className="text-left py-2 px-4 font-semibold">Entry</th>
                           <th className="text-left py-2 px-4 font-semibold">Details</th>
+                          <th className="text-right py-2 px-4 font-semibold">Boxes</th>
                           <th className="text-right py-2 px-4 font-semibold">Sale Total</th>
                           <th className="text-right py-2 px-4 font-semibold">Cash</th>
                           <th className="text-right py-2 px-4 font-semibold">Credit</th>
@@ -506,6 +520,9 @@ function LedgerContent() {
                             </td>
                             <td className="py-2 px-4 text-muted-foreground max-w-xs">
                               <span className="line-clamp-2">{entry.details}</span>
+                            </td>
+                            <td className="py-2 px-4 text-right font-medium">
+                              {entry.kind === "sale" ? boxCount(entry.boxes) : "—"}
                             </td>
                             <td className="py-2 px-4 text-right">{entry.kind === "sale" ? rs(entry.total) : "—"}</td>
                             <td className="py-2 px-4 text-right text-green-600">{entry.cash ? rs(entry.cash) : "—"}</td>
