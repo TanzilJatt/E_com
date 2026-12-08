@@ -1,10 +1,10 @@
 import type { Sale } from "./sales"
-import type { CustomerPayment } from "./customer-payments"
+import { isShortPayment, type CustomerPayment } from "./customer-payments"
 import { isPendingPayment, type StaffPayment } from "./staff-ledger"
 
 export interface LedgerEntry {
   id: string
-  kind: "sale" | "payment" | "staffCash"
+  kind: "sale" | "payment" | "short" | "staffCash"
   date: Date
   customerId: string // empty for cash from staff
   customerName: string // staff name for cash from staff
@@ -14,7 +14,7 @@ export interface LedgerEntry {
   total: number // sale total (0 for payments)
   cash: number // cash paid at time of sale
   credit: number // amount added to the customer's balance
-  paymentReceived: number // amount removed from the customer's balance
+  paymentReceived: number // amount removed from the customer's balance (negative for a short payment, which adds to it)
   staffCash: number // confirmed cash handed over by a staff member (no customer balance)
   balance: number // customer's balance after this entry
 }
@@ -60,14 +60,15 @@ export function buildLedger(sales: Sale[], payments: CustomerPayment[], staffPay
   }
 
   for (const payment of payments) {
+    const short = isShortPayment(payment)
     entries.push({
       id: `payment-${payment.id}`,
-      kind: "payment",
+      kind: short ? "short" : "payment",
       date: toDate(payment.date),
       customerId: payment.customerId,
       customerName: payment.customerName,
-      reference: "Payment",
-      details: payment.note || "Payment received",
+      reference: short ? "Short Payment" : "Payment",
+      details: payment.note || (short ? "Amount still owed" : "Payment received"),
       boxes: 0,
       total: 0,
       cash: 0,

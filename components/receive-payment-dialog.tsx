@@ -4,7 +4,7 @@ import type React from "react"
 import { useEffect, useState } from "react"
 import { auth } from "@/lib/firebase"
 import type { Customer } from "@/lib/customers"
-import { addCustomerPayment } from "@/lib/customer-payments"
+import { addCustomerPayment, type CustomerPaymentType } from "@/lib/customer-payments"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -23,6 +23,8 @@ interface ReceivePaymentDialogProps {
   customers: Customer[]
   balances: Record<string, number>
   defaultCustomerId?: string
+  // "short" records an amount the customer still owes (adds to their balance)
+  defaultType?: CustomerPaymentType
   onSaved: () => void
 }
 
@@ -34,8 +36,10 @@ export function ReceivePaymentDialog({
   customers,
   balances,
   defaultCustomerId,
+  defaultType = "payment",
   onSaved,
 }: ReceivePaymentDialogProps) {
+  const [type, setType] = useState<CustomerPaymentType>(defaultType)
   const [customerId, setCustomerId] = useState("")
   const [amount, setAmount] = useState("")
   const [date, setDate] = useState(today())
@@ -46,15 +50,17 @@ export function ReceivePaymentDialog({
   // Reset the form each time the dialog opens
   useEffect(() => {
     if (open) {
+      setType(defaultType)
       setCustomerId(defaultCustomerId || "")
       setAmount("")
       setDate(today())
       setNote("")
       setError("")
     }
-  }, [open, defaultCustomerId])
+  }, [open, defaultCustomerId, defaultType])
 
   const balance = customerId ? balances[customerId] || 0 : 0
+  const isShort = type === "short"
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -73,11 +79,15 @@ export function ReceivePaymentDialog({
       const [y, m, d] = date.split("-").map(Number)
       const paymentDate = new Date(y, m - 1, d, now.getHours(), now.getMinutes(), now.getSeconds())
       await addCustomerPayment(
-        { customerId: customer.id, customerName: customer.name, amount: value, note, date: paymentDate },
+        { customerId: customer.id, customerName: customer.name, amount: value, note, date: paymentDate, type },
         userId,
         auth?.currentUser?.displayName || "System",
       )
-      toast.success(`Payment of RS ${value.toFixed(2)} recorded for ${customer.name}`)
+      toast.success(
+        isShort
+          ? `Short payment of RS ${value.toFixed(2)} added to ${customer.name}'s balance`
+          : `Payment of RS ${value.toFixed(2)} recorded for ${customer.name}`
+      )
       onSaved()
       onOpenChange(false)
     } catch (err: any) {
@@ -91,10 +101,33 @@ export function ReceivePaymentDialog({
     <Dialog open={open} onOpenChange={(next) => !isSubmitting && onOpenChange(next)}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Receive Payment</DialogTitle>
-          <DialogDescription>Record money received from a customer against their credit balance.</DialogDescription>
+          <DialogTitle>{isShort ? "Short Payment" : "Receive Payment"}</DialogTitle>
+          <DialogDescription>
+            {isShort
+              ? "Add an amount the customer still owes that was missed earlier. It is entered as a negative payment and increases their balance."
+              : "Record money received from a customer against their credit balance."}
+          </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
+            {(
+              [
+                { value: "payment", label: "Receive Payment" },
+                { value: "short", label: "Short Payment" },
+              ] as const
+            ).map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                onClick={() => setType(option.value)}
+                className={`rounded-md py-1.5 text-sm font-medium transition-colors ${
+                  type === option.value ? "bg-background shadow text-foreground" : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
           <div>
             <label className="block text-sm font-medium mb-1">
               Customer <span className="text-red-500">*</span>
@@ -137,7 +170,13 @@ export function ReceivePaymentDialog({
               <Input type="date" value={date} max={today()} onChange={(e) => setDate(e.target.value)} required />
             </div>
           </div>
-          {customerId && Number.parseFloat(amount) > balance && (
+          {isShort && customerId && Number.parseFloat(amount) > 0 && (
+            <p className="text-xs text-red-600">
+              New balance: RS {(balance + Number.parseFloat(amount)).toFixed(2)} (shows as -RS{" "}
+              {Number.parseFloat(amount).toFixed(2)} in Received)
+            </p>
+          )}
+          {!isShort && customerId && Number.parseFloat(amount) > balance && (
             <p className="text-xs text-amber-600">
               This is more than the current balance; the extra will show as an advance (negative balance).
             </p>
@@ -146,7 +185,7 @@ export function ReceivePaymentDialog({
             <label className="block text-sm font-medium mb-1">Note</label>
             <Input
               value={note}
-              placeholder="e.g., Cash received"
+              placeholder={isShort ? "e.g., Forgot to add on 5 Dec" : "e.g., Cash received"}
               onChange={(e) => e.target.value.length <= 100 && setNote(e.target.value)}
             />
           </div>
@@ -158,7 +197,7 @@ export function ReceivePaymentDialog({
               Cancel
             </Button>
             <Button type="submit" disabled={isSubmitting}>
-              {isSubmitting ? "Saving..." : "Record Payment"}
+              {isSubmitting ? "Saving..." : isShort ? "Add Short Payment" : "Record Payment"}
             </Button>
           </DialogFooter>
         </form>

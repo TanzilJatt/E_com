@@ -12,7 +12,12 @@ import { DateFilter, getThisMonthRange, type DatePreset } from "@/components/dat
 import { ReceivePaymentDialog } from "@/components/receive-payment-dialog"
 import { getCustomers, type Customer } from "@/lib/customers"
 import { getSales, type Sale } from "@/lib/sales"
-import { getCustomerPayments, deleteCustomerPayment, type CustomerPayment } from "@/lib/customer-payments"
+import {
+  getCustomerPayments,
+  deleteCustomerPayment,
+  type CustomerPayment,
+  type CustomerPaymentType,
+} from "@/lib/customer-payments"
 import { buildLedger, getCustomerBalances, type LedgerEntry } from "@/lib/ledger"
 import {
   confirmStaffPayment,
@@ -25,7 +30,7 @@ import { toast } from "sonner"
 import jsPDF from "jspdf"
 import autoTable from "jspdf-autotable"
 
-const rs = (value: number) => `RS ${value.toFixed(2)}`
+const rs = (value: number) => (value < 0 ? `-RS ${Math.abs(value).toFixed(2)}` : `RS ${value.toFixed(2)}`)
 // Whole numbers as-is, older fractional box counts to 2 decimals
 const boxCount = (value: number) => (Number.isInteger(value) ? value.toString() : value.toFixed(2))
 const dayKey = (date: Date) => `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`
@@ -40,7 +45,7 @@ function LedgerContent() {
   const [loading, setLoading] = useState(true)
   const [customerFilter, setCustomerFilter] = useState(searchParams.get("customer") || "all")
   const [dateFilter, setDateFilter] = useState<{ start: Date | null; end: Date | null }>(getThisMonthRange)
-  const [isPaymentOpen, setIsPaymentOpen] = useState(false)
+  const [paymentDialogType, setPaymentDialogType] = useState<CustomerPaymentType | null>(null)
 
   useEffect(() => {
     if (!auth) return
@@ -164,10 +169,11 @@ function LedgerContent() {
   const balanceColor = (value: number) => (value > 0 ? "text-red-600" : value < 0 ? "text-green-600" : "text-primary")
 
   const handleDeletePayment = async (entry: LedgerEntry) => {
-    if (!confirm(`Delete payment of ${rs(entry.paymentReceived)} from ${entry.customerName}?`)) return
+    const label = entry.kind === "short" ? "short payment" : "payment"
+    if (!confirm(`Delete ${label} of ${rs(Math.abs(entry.paymentReceived))} for ${entry.customerName}?`)) return
     try {
       await deleteCustomerPayment(entry.id.replace(/^payment-/, ""))
-      toast.success("Payment deleted")
+      toast.success(entry.kind === "short" ? "Short payment deleted" : "Payment deleted")
       await fetchData()
     } catch (err: any) {
       toast.error(err.message || "Failed to delete payment")
@@ -344,7 +350,14 @@ function LedgerContent() {
               <Button variant="outline" onClick={exportLedgerToPDF} disabled={filteredEntries.length === 0}>
                 Export PDF
               </Button>
-              <Button onClick={() => setIsPaymentOpen(true)}>+ Receive Payment</Button>
+              <Button
+                variant="outline"
+                className="border-red-300 text-red-600 hover:bg-red-50 hover:text-red-700 dark:border-red-800 dark:hover:bg-red-950/30"
+                onClick={() => setPaymentDialogType("short")}
+              >
+                + Short Payment
+              </Button>
+              <Button onClick={() => setPaymentDialogType("payment")}>+ Receive Payment</Button>
             </div>
           </div>
 
@@ -512,7 +525,9 @@ function LedgerContent() {
                                     ? "bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300"
                                     : entry.kind === "staffCash"
                                       ? "bg-teal-100 text-teal-700 dark:bg-teal-900/30 dark:text-teal-300"
-                                      : "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300"
+                                      : entry.kind === "short"
+                                        ? "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300"
+                                        : "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300"
                                 }`}
                               >
                                 {entry.reference}
@@ -527,7 +542,7 @@ function LedgerContent() {
                             <td className="py-2 px-4 text-right">{entry.kind === "sale" ? rs(entry.total) : "—"}</td>
                             <td className="py-2 px-4 text-right text-green-600">{entry.cash ? rs(entry.cash) : "—"}</td>
                             <td className="py-2 px-4 text-right text-amber-600">{entry.credit ? rs(entry.credit) : "—"}</td>
-                            <td className="py-2 px-4 text-right text-blue-600">
+                            <td className={`py-2 px-4 text-right ${entry.paymentReceived < 0 ? "text-red-600 font-medium" : "text-blue-600"}`}>
                               {entry.paymentReceived ? rs(entry.paymentReceived) : "—"}
                             </td>
                             <td className="py-2 px-4 text-right text-teal-600">{entry.staffCash ? rs(entry.staffCash) : "—"}</td>
@@ -549,7 +564,7 @@ function LedgerContent() {
                                   Delete
                                 </button>
                               )}
-                              {entry.kind === "payment" && (
+                              {(entry.kind === "payment" || entry.kind === "short") && (
                                 <button
                                   onClick={() => handleDeletePayment(entry)}
                                   className="text-xs text-red-600 hover:underline"
@@ -569,8 +584,9 @@ function LedgerContent() {
           )}
 
           <ReceivePaymentDialog
-            open={isPaymentOpen}
-            onOpenChange={setIsPaymentOpen}
+            open={paymentDialogType !== null}
+            onOpenChange={(open) => !open && setPaymentDialogType(null)}
+            defaultType={paymentDialogType || "payment"}
             customers={customers}
             balances={balances}
             defaultCustomerId={customerFilter !== "all" ? customerFilter : undefined}

@@ -1,12 +1,17 @@
 import { db } from "./firebase"
 import { collection, addDoc, getDocs, deleteDoc, doc, query, where, Timestamp } from "firebase/firestore"
 
-// Money received from a customer against their credit balance
+// Money received from a customer against their credit balance.
+// A "short" payment is an amount the customer still owes that was missed earlier:
+// it is stored with a negative amount, so it adds to the customer's balance.
+export type CustomerPaymentType = "payment" | "short"
+
 export interface CustomerPayment {
   id: string
   customerId: string
   customerName: string
-  amount: number
+  amount: number // negative for short payments
+  type?: CustomerPaymentType // missing on older payments (= "payment")
   note?: string
   date: Timestamp
   userId: string
@@ -15,20 +20,24 @@ export interface CustomerPayment {
 }
 
 export async function addCustomerPayment(
-  data: { customerId: string; customerName: string; amount: number; note?: string; date: Date },
+  data: { customerId: string; customerName: string; amount: number; note?: string; date: Date; type?: CustomerPaymentType },
   userId: string,
   userName: string,
 ): Promise<string> {
   if (!db) {
     throw new Error("Database is not available. Please check your Firebase configuration and restart the dev server.")
   }
-  if (!(data.amount > 0)) {
-    throw new Error("Payment amount must be greater than 0")
+  const type: CustomerPaymentType = data.type || "payment"
+  // Enter a positive amount for both types; a short payment is saved as negative
+  const value = Math.abs(data.amount)
+  if (!(value > 0)) {
+    throw new Error("Amount must be greater than 0")
   }
   const docRef = await addDoc(collection(db, "customerPayments"), {
     customerId: data.customerId,
     customerName: data.customerName,
-    amount: data.amount,
+    amount: type === "short" ? -value : value,
+    type,
     note: data.note?.trim() || "",
     date: Timestamp.fromDate(data.date),
     userId,
@@ -37,6 +46,9 @@ export async function addCustomerPayment(
   })
   return docRef.id
 }
+
+export const isShortPayment = (payment: Pick<CustomerPayment, "type" | "amount">) =>
+  payment.type === "short" || payment.amount < 0
 
 export async function deleteCustomerPayment(paymentId: string): Promise<void> {
   if (!db) {
